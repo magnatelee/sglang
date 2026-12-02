@@ -1310,12 +1310,15 @@ class HiSparseCoordinator:
         start_event.record()
         with device_module.stream(self.write_staging_stream):
             start_event.wait(self.write_staging_stream)
-            self.mem_pool_host.backup_from_device_all_layer(
-                self.mem_pool_device,
-                host_indices,
-                device_indices,
-                io_backend="kernel",
-            )
+            # Exclusive placement may stage nothing (`_exclusive_staged_len`), and
+            # the transfer kernel raises SIGFPE on x86-64 when given no rows.
+            if prefill_len > 0:
+                self.mem_pool_host.backup_from_device_all_layer(
+                    self.mem_pool_device,
+                    host_indices,
+                    device_indices,
+                    io_backend="kernel",
+                )
             finish_event.record()
             if host_indices.is_cuda:
                 host_indices.record_stream(self.write_staging_stream)

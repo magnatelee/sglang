@@ -4,10 +4,11 @@ or builds a hot buffer for it."""
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import torch
 
+from sglang.srt.managers import hisparse_coordinator as hc
 from sglang.srt.managers.hisparse_coordinator import HiSparseCoordinator
 from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
 from sglang.srt.mem_cache.allocator.hisparse import HiSparseTokenToKVPoolAllocator
@@ -112,6 +113,69 @@ class TestShortPromptsResident(CustomTestCase):
                 int(coordinator.req_device_buffer_size[3]),
                 0 if short_resident else 320,
             )
+
+
+class _TrappingHostPool:
+    """A host pool whose copy traps on an empty range, as the transfer kernel does
+    on x86-64."""
+
+    def __init__(self, free_slots: int):
+        self.free_slots = free_slots
+        self.copied_rows = []
+
+    def available_size(self) -> int:
+        return self.free_slots
+
+    def alloc_paged_token_slots(
+        self, req_to_host_pool, allocated_len, req_pool_idx, start, length
+    ):
+        return torch.arange(length)
+
+    def backup_from_device_all_layer(
+        self, device_pool, host_indices, device_indices, io_backend
+    ):
+        if len(device_indices) == 0:
+            raise ZeroDivisionError("the transfer kernel was given no rows")
+        self.copied_rows.append(len(device_indices))
+
+
+class TestResidentPromptStaging(CustomTestCase):
+    PROMPT = 2 * BUFFER
+
+    def _admit(self, free_host_slots: int) -> _TrappingHostPool:
+        coordinator = _coordinator(short_resident=False)
+        host = _TrappingHostPool(free_host_slots)
+        coordinator.mem_pool_host = host
+        coordinator.mem_pool_device = SimpleNamespace(
+            translate_loc_from_full_to_hisparse_device=lambda locs: locs
+        )
+        coordinator.req_to_token_pool = SimpleNamespace(
+            req_to_token=torch.arange(8 * self.PROMPT).view(8, self.PROMPT)
+        )
+        coordinator.req_to_host_pool = None
+        coordinator.req_to_host_pool_allocated_len = None
+        coordinator._hs_staged_len = {}
+        coordinator.paging = SimpleNamespace(xstats=[0] * 8)
+        coordinator.write_staging_stream = MagicMock()
+        coordinator.ack_staging_queue = []
+        req = _req(self.PROMPT)
+        req.extend_end = self.PROMPT
+        with (
+            patch.object(hc, "device_module", MagicMock()),
+            patch.object(hc, "move", lambda items, dst: dst.extend(items)),
+        ):
+            coordinator.admit_request_into_staging(req)
+        self.assertEqual(len(coordinator.ack_staging_queue), 1)
+        return host
+
+    def test_a_resident_prompt_without_free_host_slots_starts_no_host_copy(self):
+        """Exclusive placement stages nothing of a resident prompt the host pool
+        has no room for; the copy kernel is not launched on the empty range."""
+        self.assertEqual(self._admit(free_host_slots=0).copied_rows, [])
+
+    def test_a_resident_prompt_with_free_host_slots_is_copied_whole(self):
+        host = self._admit(free_host_slots=4 * self.PROMPT)
+        self.assertEqual(host.copied_rows, [self.PROMPT])
 
 
 class TestShortResidentRequestEnds(CustomTestCase):
