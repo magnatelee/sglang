@@ -1,8 +1,8 @@
 """The device pages a paged HiSparse allocator hands out stop at the band's last page."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
 
+import pytest
 import torch
 
 from sglang.srt.mem_cache.allocator.hisparse import HiSparseTokenToKVPoolAllocator
@@ -175,3 +175,9 @@ def test_pinned_merge_reads_nothing_back_and_leaves_the_staged_pages_to_the_merg
 
     assert len(merges) == 1 and merges[0][0] is staged
     assert device.free_pages is free_before
+
+
+if __name__ == "__main__":
+    import sys
+
+    sys.exit(pytest.main([__file__, "-v"]))

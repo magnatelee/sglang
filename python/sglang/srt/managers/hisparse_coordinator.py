@@ -75,10 +75,10 @@ from sglang.srt.mem_cache.memory_pool import (
     MiniMaxSparseKVPool,
     ReqToTokenPool,
 )
-from sglang.srt.mem_cache.stream_handoff import handed_over, staged
 from sglang.srt.mem_cache.memory_pool_host import DeepSeekV4PagedHostPool
 from sglang.srt.mem_cache.pool_host.mha import HiSparseMHATokenToKVPoolHost
 from sglang.srt.mem_cache.pool_host.mla import MLATokenToKVPoolHost
+from sglang.srt.mem_cache.stream_handoff import handed_over, staged
 from sglang.srt.model_executor.runner_utils.capture_mode import (
     get_capture_attention_variant,
 )
@@ -721,7 +721,8 @@ class _HsUnifiedMLAHost(MLATokenToKVPoolHost):
 
 class HiSparseCoordinator:
     hs_spec_res = False  # (class default for coordinators built without __init__)
-    _recv_buffer_hold = None  # (class default) req slot -> buffer slots kept for a PD transfer
+    # (class default) req slot -> buffer slots kept for a PD transfer
+    _recv_buffer_hold = None
     hs_el = None  # (class default)
     _hs_verify_sel = None  # (class default)
     enable_resident = False
