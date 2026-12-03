@@ -29,7 +29,7 @@ class TestHiSparseResidentRows(CustomTestCase):
     def test_only_resident_queries_are_rewritten(self):
         """Buffered rows hold the swap-in kernel's output and padded rows its -1 fill;
         a translation that touched them would hand attention another request's rows."""
-        from sglang.kernels.ops.kvcache.hisparse_resident import translate_resident_rows
+        from sglang.kernels.ops.kvcache.hipage_resident import translate_resident_rows
 
         req_to_token, mapping, resident = _request_tables()
         req_pool_indices = torch.tensor([4, 0, 1, 2, 4], device="cuda")
@@ -90,7 +90,7 @@ class TestHiSparseResidentRows(CustomTestCase):
         """Under speculative decoding one request owns num_steps consecutive queries; a
         mask indexed per query instead would leave resident queries with their length and
         the swap-in kernel would evict into a hot buffer the request does not have."""
-        from sglang.kernels.ops.kvcache.hisparse_resident import mask_resident_seq_lens
+        from sglang.kernels.ops.kvcache.hipage_resident import mask_resident_seq_lens
 
         _, _, resident = _request_tables()
         for num_reqs in (1, 5, 130):
@@ -121,7 +121,7 @@ class TestHiSparseResidentRows(CustomTestCase):
     def test_page_table_covers_the_last_partial_page(self):
         """The top-k kernel reads the page of every position below the length, the
         partly filled last page included; entries past it may stay uninitialized."""
-        from sglang.kernels.ops.kvcache.hisparse_resident import resident_page_table
+        from sglang.kernels.ops.kvcache.hipage_resident import resident_page_table
 
         page_size = 64
         num_pages = 1100

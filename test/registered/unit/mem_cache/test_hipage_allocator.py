@@ -157,7 +157,7 @@ class TestHiPageAllocator(CustomTestCase):
         """With paged residency a request refused while no request holds logical
         slots is unschedulable; without it the allocator keeps the plain budget."""
         from sglang.srt.mem_cache.prefill_budget import (
-            HiSparsePagedPrefillBudget,
+            HiPagePrefillBudget,
             PrefillBudget,
         )
 
@@ -182,7 +182,7 @@ class TestHiPageAllocator(CustomTestCase):
             spare_scratch_slots=lambda: spare_scratch[0],
         )
         budget = allocator.create_prefill_budget(tree_cache)
-        self.assertIsInstance(budget, HiSparsePagedPrefillBudget)
+        self.assertIsInstance(budget, HiPagePrefillBudget)
 
         def fits(paged_input):
             return budget.can_allocate_prefill(

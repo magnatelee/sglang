@@ -140,7 +140,7 @@ def _plan(state, slots, *, fused: bool, cap: int, claims=None):
     """One redirect and one plan of the row cache over `slots`, as the paging manager launches them.
     claims: (cval, cst) another plan over the same state left; taken instead of running the claim kernel,
     whose winner among rows of one cache line is a race between threads."""
-    from sglang.kernels.ops.kvcache import hisparse_paging as K
+    from sglang.kernels.ops.kvcache import hipage_paging as K
 
     s = state
     n = slots.numel()
@@ -250,7 +250,7 @@ class TestHiSparseRowCacheFusedPlan(CustomTestCase):
 
     def test_a_wrong_block_offset_is_seen(self):
         """The comparison notices an install list built from other offsets than the block counts give."""
-        from sglang.kernels.ops.kvcache import hisparse_paging as K
+        from sglang.kernels.ops.kvcache import hipage_paging as K
 
         fused, slots = _cache_state(0)
         unfused = {key: value.clone() for key, value in fused.items()}

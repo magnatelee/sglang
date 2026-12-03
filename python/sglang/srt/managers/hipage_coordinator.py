@@ -15,18 +15,18 @@ from typing import TYPE_CHECKING, Callable, List, Optional, Tuple, Union
 
 import torch
 
-from sglang.kernels.ops.kvcache.hisparse_resident import (
+from sglang.kernels.ops.kvcache.hipage_resident import (
     mask_resident_seq_lens,
     resident_page_table,
     translate_resident_rows,
 )
 from sglang.srt.environ import envs
-from sglang.srt.layers.attention.graph_variants import HISPARSE_RESIDENT
+from sglang.srt.layers.attention.graph_variants import HIPAGE_RESIDENT
+from sglang.srt.managers.hipage_paging import HiPagePagingManager
 from sglang.srt.managers.hisparse_coordinator import (
     HiSparseCoordinator,
     HiSparseSpecSwapManager,
 )
-from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
 from sglang.srt.managers.req import Req
 from sglang.srt.managers.scheduler_components.request_list import ReqList
 from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
@@ -51,7 +51,7 @@ device_module = get_device_module()
 logger = logging.getLogger(__name__)
 
 
-class _HsUnifiedMLAHost(MLATokenToKVPoolHost):
+class _HiPageMLAHost(MLATokenToKVPoolHost):
     """the HiSparse host pool over the host part of the device pool's unified VMM range (no allocation, no
     registration: the range is already pinned and mapped for the GPU, so kernels use its addresses directly)."""
 
@@ -587,7 +587,7 @@ class HiPageCoordinator(HiSparseCoordinator):
 
         if self.enable_resident:
             # Built last: it reads the shared-index groups and the band's limits.
-            self.paging = HiSparsePagingManager(self)
+            self.paging = HiPagePagingManager(self)
             if self.hs_exclusive:
                 # Not every token has a host slot: a prompt that stays buffered
                 # is charged its host rows at admission and takes them then.
@@ -625,7 +625,7 @@ class HiPageCoordinator(HiSparseCoordinator):
         # In the shared address range the host pool takes its buffer from the
         # device pool's mapping. Exclusive placement may name a host pool below
         # the logical pool.
-        return _HsUnifiedMLAHost, dict(
+        return _HiPageMLAHost, dict(
             host_to_device_ratio=self.mem_pool_device._hs_host_ratio,
             pin_memory=False,
             hs_device_pool=self.mem_pool_device,
@@ -777,7 +777,7 @@ class HiPageCoordinator(HiSparseCoordinator):
         map, by the first indexer layer of the forward; the others reuse it."""
         if (
             not self.enable_resident
-            or get_capture_attention_variant() != HISPARSE_RESIDENT
+            or get_capture_attention_variant() != HIPAGE_RESIDENT
         ):
             return None
         page_table = attn_metadata.real_page_table
@@ -1646,7 +1646,7 @@ class HiPageCoordinator(HiSparseCoordinator):
         if (
             self.enable_resident
             and top_k_result.ndim in (2, 3)
-            and get_capture_attention_variant() == HISPARSE_RESIDENT
+            and get_capture_attention_variant() == HIPAGE_RESIDENT
         ):
             # The all-resident graph's top-k already emitted the rows to read.
             locs = top_k_result

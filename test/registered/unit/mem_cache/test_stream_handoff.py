@@ -16,7 +16,7 @@ import pytest
 import torch
 
 from sglang.srt.managers import hipage_coordinator as hc
-from sglang.srt.managers import hisparse_paging as hp
+from sglang.srt.managers import hipage_paging as hp
 from sglang.srt.mem_cache import stream_handoff
 from sglang.srt.mem_cache.allocator import hipage as hipage_allocator
 from sglang.srt.mem_cache.allocator import paged as paged_allocator
@@ -287,7 +287,7 @@ def test_held_buffer_slots_are_taken_before_their_pages_are_freed():
 
 def test_a_group_move_s_plan_is_taken_by_whoever_completes_it():
     """Planned on the stream that started the move; a release completes it on its own."""
-    paging = object.__new__(hp.HiSparsePagingManager)
+    paging = object.__new__(hp.HiPagePagingManager)
     groups, frames, host_pages = 2, 3, 2
     paging.num_device_pages, paging._host_pages = frames, host_pages
     paging._grows = torch.arange(groups)[:, None]

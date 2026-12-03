@@ -317,7 +317,7 @@ class PrefillBudget:
             )
 
 
-class HiSparsePagedPrefillBudget(PrefillBudget):
+class HiPagePrefillBudget(PrefillBudget):
     """Paged HiSparse pool. A prompt is prefilled in the device pool, so a request
     refused while no request holds pool memory can never be admitted: it is
     unschedulable (the scheduler aborts it) instead of queued forever."""

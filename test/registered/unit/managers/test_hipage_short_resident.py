@@ -11,7 +11,7 @@ import torch
 from sglang.srt.managers import hipage_coordinator as hpc
 from sglang.srt.managers import hisparse_coordinator as hc
 from sglang.srt.managers.hipage_coordinator import HiPageCoordinator
-from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
+from sglang.srt.managers.hipage_paging import HiPagePagingManager
 from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
 from sglang.srt.mem_cache.pool_host.mla import MLATokenToKVPoolHost
 from sglang.test.ci.ci_register import register_cpu_ci
@@ -135,7 +135,7 @@ class TestResidentPromptStaging(CustomTestCase):
 
     def _admit(self, free_host_slots: int) -> list:
         coordinator = _coordinator(short_resident=False)
-        host = object.__new__(hpc._HsUnifiedMLAHost)
+        host = object.__new__(hpc._HiPageMLAHost)
         host.available_size = lambda: free_host_slots
         host.alloc_paged_token_slots = (
             lambda req_to_host_pool, allocated_len, req_pool_idx, start, length: (
@@ -184,7 +184,7 @@ class TestShortResidentRequestEnds(CustomTestCase):
     def test_a_request_without_a_registered_page_leaves_no_staged_length(self):
         """A resident request shorter than a page ends before any whole page of it
         was registered; its staged length must not outlive it in the slot."""
-        paging = object.__new__(HiSparsePagingManager)
+        paging = object.__new__(HiPagePagingManager)
         paging._coordinator = SimpleNamespace()
         paging.exclusive = True
         paging._seal_unlisted = {}

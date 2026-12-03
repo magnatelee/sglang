@@ -32,7 +32,7 @@ from sglang.srt.mem_cache.kv.alloc.demand import WindowRetirement
 from sglang.srt.mem_cache.page_interleave import PageShardSpec
 from sglang.srt.mem_cache.prefill_budget import (
     ChainPrefillBudget,
-    HiSparsePagedPrefillBudget,
+    HiPagePrefillBudget,
     PrefillBudget,
     SWAPrefillBudget,
 )
@@ -975,7 +975,7 @@ class TestPrefillAdder(CustomTestCase):
         allocator = self.mock_token_allocator
         allocator.available_size.return_value = 64
         allocator.create_prefill_budget.side_effect = lambda tree_cache, **kwargs: (
-            HiSparsePagedPrefillBudget(allocator, tree_cache, **kwargs)
+            HiPagePrefillBudget(allocator, tree_cache, **kwargs)
         )
         for ignore_eos, held, expected in (
             (True, False, AddReqResult.UNSCHEDULABLE),

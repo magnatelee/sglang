@@ -78,7 +78,7 @@ class TestHiSparseResidentRowsEightSteps(CustomTestCase):
         ).to(torch.int32)
 
     def test_translation_at_eight_steps_and_top_k_2048(self):
-        from sglang.kernels.ops.kvcache.hisparse_resident import translate_resident_rows
+        from sglang.kernels.ops.kvcache.hipage_resident import translate_resident_rows
 
         tables = _request_tables()
         req_pool_indices = torch.tensor([4, 0, 1, 2, 1, 4], device="cuda")
@@ -111,7 +111,7 @@ class TestHiSparseResidentRowsEightSteps(CustomTestCase):
     def test_translation_through_padded_row_strides(self):
         """The indexer hands out slot tables whose rows are wider than top-k (a view
         of a padded buffer): each query's row starts at the table's own stride."""
-        from sglang.kernels.ops.kvcache.hisparse_resident import translate_resident_rows
+        from sglang.kernels.ops.kvcache.hipage_resident import translate_resident_rows
 
         tables = _request_tables()
         req_pool_indices = torch.tensor([1, 3, 4], device="cuda")
@@ -154,7 +154,7 @@ class TestHiSparseResidentRowsEightSteps(CustomTestCase):
         self.assertTrue(torch.all(wide_out[:, :, NUM_TOP_K:] == -7).item())
 
     def test_masked_lengths_at_eight_steps(self):
-        from sglang.kernels.ops.kvcache.hisparse_resident import mask_resident_seq_lens
+        from sglang.kernels.ops.kvcache.hipage_resident import mask_resident_seq_lens
 
         _, _, resident = _request_tables()
         for num_reqs in (1, 7, 48):

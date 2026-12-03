@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.managers import hisparse_paging as hp
-from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
+from sglang.srt.managers import hipage_paging as hp
+from sglang.srt.managers.hipage_paging import HiPagePagingManager
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -51,10 +51,10 @@ class _DeviceModule:
 
 
 def _paging():
-    paging = object.__new__(HiSparsePagingManager)
+    paging = object.__new__(HiPagePagingManager)
     paging._coordinator = SimpleNamespace(page_size=PAGE)
     paging._guard_counts = torch.zeros(
-        HiSparsePagingManager.GUARD_SLOTS, dtype=torch.int64
+        HiPagePagingManager.GUARD_SLOTS, dtype=torch.int64
     )
     paging._guard_pending = collections.deque()
     paging._guard_serial = 0
@@ -116,7 +116,7 @@ class TestGuardReadsWithoutWaiting(CustomTestCase):
 
     def test_a_full_ring_waits_for_its_oldest_guard(self):
         paging = _paging()
-        for _ in range(HiSparsePagingManager.GUARD_SLOTS):
+        for _ in range(HiPagePagingManager.GUARD_SLOTS):
             paging._guard("clean", torch.tensor(0), "")
         for event in self.device.events[1:]:
             event.done = True
@@ -125,7 +125,7 @@ class TestGuardReadsWithoutWaiting(CustomTestCase):
         self.assertEqual(len(paging._guard_pending), 1)
 
     def test_a_manager_built_without_init_has_no_guard(self):
-        paging = object.__new__(HiSparsePagingManager)
+        paging = object.__new__(HiPagePagingManager)
         paging._guard("anything", torch.tensor(1), "")
         self.assertEqual(self.device.events, [])
 

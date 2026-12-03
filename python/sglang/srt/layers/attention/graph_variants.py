@@ -69,11 +69,11 @@ class SeqLenBucketGraphVariants(msgspec.Struct, frozen=True):
         return self.fallback_label
 
 
-HISPARSE_MIXED = "hisparse_mixed"
-HISPARSE_RESIDENT = "hisparse_resident"
+HIPAGE_MIXED = "hipage_mixed"
+HIPAGE_RESIDENT = "hipage_resident"
 
 
-class HiSparseResidentGraphVariants(msgspec.Struct, frozen=True):
+class HiPageGraphVariants(msgspec.Struct, frozen=True):
     """HiSparse decode graphs: one for batches whose requests all keep their KV in
     the device pool, which runs no swap-in, and one for every other batch."""
 
@@ -83,12 +83,12 @@ class HiSparseResidentGraphVariants(msgspec.Struct, frozen=True):
     def capture_labels(self) -> tuple[str, ...]:
         # Mixed first: its capture peak (the swap-in workspaces) subsumes the
         # resident graph's in the shared pool.
-        return (HISPARSE_MIXED, HISPARSE_RESIDENT)
+        return (HIPAGE_MIXED, HIPAGE_RESIDENT)
 
     def select(self, forward_batch: ForwardBatch) -> str:
         if self.coordinator.hs_batch_all_resident(forward_batch):
-            return HISPARSE_RESIDENT
-        return HISPARSE_MIXED
+            return HIPAGE_RESIDENT
+        return HIPAGE_MIXED
 
 
 def create_attention_graph_variants(hf_config) -> Optional[AttentionGraphVariants]:

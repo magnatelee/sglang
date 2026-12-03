@@ -116,7 +116,7 @@ from sglang.srt.layers.attention.dsa.utils import (
 )
 from sglang.srt.layers.attention.graph_variants import (
     AttentionGraphVariants,
-    HiSparseResidentGraphVariants,
+    HiPageGraphVariants,
 )
 from sglang.srt.layers.attention.kv_shard_hooks import (
     get_kv_shard_pool,
@@ -5460,7 +5460,7 @@ class DeepseekSparseAttnBackend(
     ) -> Optional[AttentionGraphVariants]:
         coordinator = self.hisparse_coordinator
         if coordinator is not None and coordinator.enable_resident:
-            return HiSparseResidentGraphVariants(coordinator)
+            return HiPageGraphVariants(coordinator)
         return None
 
     def _compute_flashmla_metadata(

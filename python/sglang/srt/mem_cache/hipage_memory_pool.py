@@ -155,7 +155,7 @@ class HiPageDSATokenToKVPool(HiSparseDSATokenToKVPool):
         el = self._hs_el
         if el is None:
             return super()._create_buffers()
-        from sglang.srt.mem_cache.hisparse_elastic import ElasticFamily
+        from sglang.srt.mem_cache.hipage_elastic import ElasticFamily
 
         row = self.kv_cache_dim * torch._utils._element_size(self.store_dtype)
         E = el["n_ik"] * el["ik_pages"] * el["ik_page_bytes"]
@@ -215,7 +215,7 @@ class HiPageDSATokenToKVPool(HiSparseDSATokenToKVPool):
         el = self._hs_el
         if el is None:
             return super()._create_index_key_cache()
-        from sglang.srt.mem_cache.hisparse_elastic import ElasticFamily
+        from sglang.srt.mem_cache.hipage_elastic import ElasticFamily
 
         pages, page_bytes = el["ik_pages"], el["ik_page_bytes"]
         ik_layers = [i for i in range(self.layer_num) if not self.skip_topk_layers[i]]

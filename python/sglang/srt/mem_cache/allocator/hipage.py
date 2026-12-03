@@ -182,9 +182,9 @@ class HiPageTokenToKVPoolAllocator(HiSparseTokenToKVPoolAllocator):
             return super().create_prefill_budget(
                 tree_cache, num_mixed_decode_tokens=num_mixed_decode_tokens
             )
-        from sglang.srt.mem_cache.prefill_budget import HiSparsePagedPrefillBudget
+        from sglang.srt.mem_cache.prefill_budget import HiPagePrefillBudget
 
-        return HiSparsePagedPrefillBudget(
+        return HiPagePrefillBudget(
             self, tree_cache, num_mixed_decode_tokens=num_mixed_decode_tokens
         )
 

@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import torch
 
-from sglang.srt.managers import hisparse_paging as hp
-from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
+from sglang.srt.managers import hipage_paging as hp
+from sglang.srt.managers.hipage_paging import HiPagePagingManager
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -108,7 +108,7 @@ class TestBackgroundSealOfPromptPages(CustomTestCase):
         self.free_frames = [0]
 
     def _paging(self):
-        paging = object.__new__(HiSparsePagingManager)
+        paging = object.__new__(HiPagePagingManager)
         paging._coordinator = SimpleNamespace(
             page_size=PAGE,
             device="cpu",

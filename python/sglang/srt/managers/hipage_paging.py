@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 import torch
 
-from sglang.kernels.ops.kvcache import hisparse_paging as paging_kernels
+from sglang.kernels.ops.kvcache import hipage_paging as paging_kernels
 from sglang.srt.environ import envs
-from sglang.srt.layers.attention.graph_variants import HISPARSE_RESIDENT
+from sglang.srt.layers.attention.graph_variants import HIPAGE_RESIDENT
 from sglang.srt.mem_cache.stream_handoff import handed_over, staged
 from sglang.srt.model_executor.runner_utils.capture_mode import (
     get_capture_attention_variant,
@@ -106,7 +106,7 @@ def pages_not_in_their_frames(
     )
 
 
-class HiSparsePagingManager:
+class HiPagePagingManager:
     """Where the pages of resident HiSparse requests live.
 
     A resident request keeps its KV in the device pool. Its whole 64-token pages
@@ -1360,7 +1360,7 @@ class HiSparsePagingManager:
         coordinator = self._coordinator
         if not self._rc_rows or red.ndim not in (2, 3):
             return red
-        if get_capture_attention_variant() != HISPARSE_RESIDENT:
+        if get_capture_attention_variant() != HIPAGE_RESIDENT:
             return red
         memo = self._rc_memo
         if coordinator._is_shared_index_layer[layer_id]:
@@ -1484,7 +1484,7 @@ class HiSparsePagingManager:
             and src.ndim in (2, 3)
             and src.numel() > 0
             and not coordinator._is_shared_index_layer[layer_id]
-            and get_capture_attention_variant() == HISPARSE_RESIDENT
+            and get_capture_attention_variant() == HIPAGE_RESIDENT
         ):
             # the plan that read_through_row_cache makes of this table starts here: its stamp, and
             # the hits marked by the redirect's kernel
