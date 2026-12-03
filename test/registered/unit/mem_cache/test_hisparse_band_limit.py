@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from sglang.srt.mem_cache.allocator.hisparse import HiSparseTokenToKVPoolAllocator
+from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
 from sglang.test.ci.ci_register import register_cpu_ci
 
 register_cpu_ci(est_time=5, suite="base-a-test-cpu")
@@ -16,7 +16,7 @@ CHUNK = 2 << 20
 
 
 def _make_allocator(*, size: int, band_max: int, mapped: int):
-    allocator = HiSparseTokenToKVPoolAllocator.__new__(HiSparseTokenToKVPoolAllocator)
+    allocator = HiPageTokenToKVPoolAllocator.__new__(HiPageTokenToKVPoolAllocator)
     allocator.page_size = PAGE
     allocator.device = "cpu"
     allocator._hs_el = dict(

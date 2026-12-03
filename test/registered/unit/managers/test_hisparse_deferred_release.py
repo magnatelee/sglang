@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from sglang.srt.managers import hisparse_coordinator as hc
-from sglang.srt.managers.hisparse_coordinator import HiSparseCoordinator
+from sglang.srt.managers import hipage_coordinator as hc
+from sglang.srt.managers.hipage_coordinator import HiPageCoordinator
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -63,7 +63,7 @@ class _DeviceModule:
 
 
 def _coordinator(calls, device):
-    coordinator = HiSparseCoordinator.__new__(HiSparseCoordinator)
+    coordinator = HiPageCoordinator.__new__(HiPageCoordinator)
     coordinator.enable_resident = True
     coordinator.decode_producer_stream = "forward"
     coordinator.decode_backup_stream = "backup"
@@ -235,7 +235,7 @@ class TestHiSparseDeferredRelease(CustomTestCase):
         self.assertEqual(coordinator._release_queue, [])
 
     def test_a_coordinator_built_without_init_has_nothing_to_release(self):
-        coordinator = HiSparseCoordinator.__new__(HiSparseCoordinator)
+        coordinator = HiPageCoordinator.__new__(HiPageCoordinator)
         coordinator.run_deferred_releases(block=True)
 
 

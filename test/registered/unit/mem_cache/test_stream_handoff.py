@@ -15,12 +15,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 import torch
 
-from sglang.srt.managers import hisparse_coordinator as hc
+from sglang.srt.managers import hipage_coordinator as hc
 from sglang.srt.managers import hisparse_paging as hp
 from sglang.srt.mem_cache import stream_handoff
-from sglang.srt.mem_cache.allocator import hisparse as hisparse_allocator
+from sglang.srt.mem_cache.allocator import hipage as hipage_allocator
 from sglang.srt.mem_cache.allocator import paged as paged_allocator
-from sglang.srt.mem_cache.allocator.hisparse import HiSparseTokenToKVPoolAllocator
+from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
 from sglang.srt.mem_cache.allocator.paged import PagedTokenToKVPoolAllocator
 from sglang.test.ci.ci_register import register_cpu_ci
 
@@ -195,7 +195,7 @@ def test_every_allocation_takes_the_free_list_and_marks_what_it_leaves():
 
 
 def _spec_swap(blocks, **allocator):
-    swap = hc.HiSparseSpecSwapManager.__new__(hc.HiSparseSpecSwapManager)
+    swap = hc.HiPageSpecSwapManager.__new__(hc.HiPageSpecSwapManager)
     swap.enabled = True
     swap._spare_scratch = list(blocks)
     swap._scratch_reqs = set()
@@ -222,7 +222,7 @@ def test_a_kept_scratch_block_is_marked_where_the_release_keeps_it():
 
 
 def test_held_buffer_slots_are_marked_where_the_pre_allocation_takes_them():
-    coordinator = object.__new__(hc.HiSparseCoordinator)
+    coordinator = object.__new__(hc.HiPageCoordinator)
     slots = torch.arange(2 * PAGE, 4 * PAGE)
     coordinator.token_to_kv_pool_allocator = SimpleNamespace(
         alloc_buffer_extra=lambda prefill_tokens: slots
@@ -268,7 +268,7 @@ def test_a_kept_scratch_block_is_taken_before_an_arrival_copies_it():
 
 def test_held_buffer_slots_are_taken_before_their_pages_are_freed():
     """Taken at pre-allocation on the schedule stream, given back by a release on its own."""
-    allocator = HiSparseTokenToKVPoolAllocator.__new__(HiSparseTokenToKVPoolAllocator)
+    allocator = HiPageTokenToKVPoolAllocator.__new__(HiPageTokenToKVPoolAllocator)
     allocator.page_size = PAGE
     allocator._hs_el = None
     freed = []
@@ -278,7 +278,7 @@ def test_held_buffer_slots_are_taken_before_their_pages_are_freed():
     slots = torch.arange(2 * PAGE, 4 * PAGE)
     taken = _Taken()
 
-    with patch.object(hisparse_allocator, "handed_over", taken):
+    with patch.object(hipage_allocator, "handed_over", taken):
         allocator.free_buffer_extra(slots)
 
     assert taken.took(slots)

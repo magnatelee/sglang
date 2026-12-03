@@ -8,10 +8,12 @@ from unittest.mock import MagicMock, patch
 
 import torch
 
+from sglang.srt.managers import hipage_coordinator as hpc
 from sglang.srt.managers import hisparse_coordinator as hc
-from sglang.srt.managers.hisparse_coordinator import HiSparseCoordinator
+from sglang.srt.managers.hipage_coordinator import HiPageCoordinator
 from sglang.srt.managers.hisparse_paging import HiSparsePagingManager
-from sglang.srt.mem_cache.allocator.hisparse import HiSparseTokenToKVPoolAllocator
+from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
+from sglang.srt.mem_cache.pool_host.mla import MLATokenToKVPoolHost
 from sglang.test.ci.ci_register import register_cpu_ci
 from sglang.test.test_utils import CustomTestCase
 
@@ -21,8 +23,8 @@ BUFFER = 2048
 PAGE = 64
 
 
-def _coordinator(short_resident: bool) -> HiSparseCoordinator:
-    coordinator = object.__new__(HiSparseCoordinator)
+def _coordinator(short_resident: bool) -> HiPageCoordinator:
+    coordinator = object.__new__(HiPageCoordinator)
     coordinator.enable_resident = True
     coordinator.hs_exclusive = True
     coordinator.hs_short_resident = short_resident
@@ -41,8 +43,8 @@ def _req(length: int, req_pool_idx: int = 3):
 
 class TestShortPromptsResident(CustomTestCase):
     def test_switch_is_off_by_default(self):
-        self.assertFalse(HiSparseCoordinator.hs_short_resident)
-        coordinator = object.__new__(HiSparseCoordinator)
+        self.assertFalse(HiPageCoordinator.hs_short_resident)
+        coordinator = object.__new__(HiPageCoordinator)
         coordinator.device_buffer_size = BUFFER
         self.assertEqual(coordinator._buffered_prompt_limit(), BUFFER)
 
@@ -115,25 +117,14 @@ class TestShortPromptsResident(CustomTestCase):
             )
 
 
-class _TrappingHostPool:
-    """A host pool whose copy traps on an empty range, as the transfer kernel does
-    on x86-64."""
+class _TrappingCopy:
+    """The stock host pool's copy, which traps on an empty range as the transfer
+    kernel does on x86-64."""
 
-    def __init__(self, free_slots: int):
-        self.free_slots = free_slots
+    def __init__(self):
         self.copied_rows = []
 
-    def available_size(self) -> int:
-        return self.free_slots
-
-    def alloc_paged_token_slots(
-        self, req_to_host_pool, allocated_len, req_pool_idx, start, length
-    ):
-        return torch.arange(length)
-
-    def backup_from_device_all_layer(
-        self, device_pool, host_indices, device_indices, io_backend
-    ):
+    def __call__(self, device_pool, host_indices, device_indices, io_backend):
         if len(device_indices) == 0:
             raise ZeroDivisionError("the transfer kernel was given no rows")
         self.copied_rows.append(len(device_indices))
@@ -142,9 +133,15 @@ class _TrappingHostPool:
 class TestResidentPromptStaging(CustomTestCase):
     PROMPT = 2 * BUFFER
 
-    def _admit(self, free_host_slots: int) -> _TrappingHostPool:
+    def _admit(self, free_host_slots: int) -> list:
         coordinator = _coordinator(short_resident=False)
-        host = _TrappingHostPool(free_host_slots)
+        host = object.__new__(hpc._HsUnifiedMLAHost)
+        host.available_size = lambda: free_host_slots
+        host.alloc_paged_token_slots = (
+            lambda req_to_host_pool, allocated_len, req_pool_idx, start, length: (
+                torch.arange(length)
+            )
+        )
         coordinator.mem_pool_host = host
         coordinator.mem_pool_device = SimpleNamespace(
             translate_loc_from_full_to_hisparse_device=lambda locs: locs
@@ -160,22 +157,27 @@ class TestResidentPromptStaging(CustomTestCase):
         coordinator.ack_staging_queue = []
         req = _req(self.PROMPT)
         req.extend_end = self.PROMPT
+        copy = _TrappingCopy()
         with (
+            patch.object(
+                MLATokenToKVPoolHost,
+                "backup_from_device_all_layer",
+                lambda host_pool, *args: copy(*args),
+            ),
             patch.object(hc, "device_module", MagicMock()),
             patch.object(hc, "move", lambda items, dst: dst.extend(items)),
         ):
             coordinator.admit_request_into_staging(req)
         self.assertEqual(len(coordinator.ack_staging_queue), 1)
-        return host
+        return copy.copied_rows
 
     def test_a_resident_prompt_without_free_host_slots_starts_no_host_copy(self):
         """Exclusive placement stages nothing of a resident prompt the host pool
         has no room for; the copy kernel is not launched on the empty range."""
-        self.assertEqual(self._admit(free_host_slots=0).copied_rows, [])
+        self.assertEqual(self._admit(free_host_slots=0), [])
 
     def test_a_resident_prompt_with_free_host_slots_is_copied_whole(self):
-        host = self._admit(free_host_slots=4 * self.PROMPT)
-        self.assertEqual(host.copied_rows, [self.PROMPT])
+        self.assertEqual(self._admit(free_host_slots=4 * self.PROMPT), [self.PROMPT])
 
 
 class TestShortResidentRequestEnds(CustomTestCase):
@@ -197,8 +199,8 @@ class TestShortResidentRequestEnds(CustomTestCase):
 
 
 class TestShortPromptsResidentAllocator(CustomTestCase):
-    def _allocator(self, device_buffer_size: int) -> HiSparseTokenToKVPoolAllocator:
-        allocator = object.__new__(HiSparseTokenToKVPoolAllocator)
+    def _allocator(self, device_buffer_size: int) -> HiPageTokenToKVPoolAllocator:
+        allocator = object.__new__(HiPageTokenToKVPoolAllocator)
         allocator.page_size = PAGE
         allocator.device = "cpu"
         allocator._hs_el = None
@@ -237,7 +239,7 @@ class TestShortPromptsResidentAllocator(CustomTestCase):
         self.assertEqual(resident.alloc_buffer_extra(1).numel(), 0)
         resident.hisparse_attn_allocator.alloc.assert_not_called()
 
-        coordinator = object.__new__(HiSparseCoordinator)
+        coordinator = object.__new__(HiPageCoordinator)
         coordinator.token_to_kv_pool_allocator = resident
         self.assertTrue(coordinator.hold_buffer_slots(_req(300), 300))
         self.assertIsNone(coordinator._recv_buffer_hold)

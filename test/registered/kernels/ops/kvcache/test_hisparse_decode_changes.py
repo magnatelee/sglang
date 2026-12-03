@@ -22,9 +22,9 @@ LOGC = 12
 
 
 def _write_pool(*, once: bool):
-    from sglang.srt.mem_cache.hisparse_memory_pool import HiSparseDSATokenToKVPool
+    from sglang.srt.mem_cache.hipage_memory_pool import HiPageDSATokenToKVPool
 
-    pool = HiSparseDSATokenToKVPool.__new__(HiSparseDSATokenToKVPool)
+    pool = HiPageDSATokenToKVPool.__new__(HiPageDSATokenToKVPool)
     pool.full_to_hisparse_device_index_mapping = (
         torch.randperm(4096, generator=torch.Generator().manual_seed(1)).cuda() + 7
     )
