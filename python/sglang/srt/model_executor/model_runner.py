@@ -1166,8 +1166,8 @@ class ModelRunner:
     def maybe_init_hisparse_coordinator(self):
         if not self.enable_hisparse:
             return
+        from sglang.srt.managers.hipage_coordinator import hisparse_coordinator_cls
         from sglang.srt.managers.hisparse_coordinator import (
-            HiSparseCoordinator,
             resolve_shared_index_layers,
         )
         from sglang.srt.mem_cache.sparsity import parse_hisparse_config
@@ -1176,7 +1176,7 @@ class ModelRunner:
         hisparse_top_k = getattr(
             self.model_config.hf_text_config, "index_topk", hisparse_cfg.top_k
         )
-        self.hisparse_coordinator = HiSparseCoordinator(
+        self.hisparse_coordinator = hisparse_coordinator_cls()(
             req_to_token_pool=self.req_to_token_pool,
             token_to_kv_pool_allocator=self.token_to_kv_pool_allocator,
             top_k=hisparse_top_k,

@@ -4,6 +4,7 @@ import logging
 import weakref
 from typing import (
     TYPE_CHECKING,
+    Callable,
     Dict,
     List,
     NamedTuple,
@@ -552,6 +553,11 @@ class HiSparseSpecSwapManager:
 
 
 class HiSparseCoordinator:
+    # A subclass that keeps requests out of the hot buffers (HiPageCoordinator)
+    # replaces these and the hooks below.
+    spec_swap_cls = HiSparseSpecSwapManager
+    enable_resident = False
+
     def __init__(
         self,
         req_to_token_pool: ReqToTokenPool,
@@ -634,7 +640,8 @@ class HiSparseCoordinator:
                 )
                 self.item_size_bytes = self.mem_pool_device.bytes_per_token_k
             else:
-                self.mem_pool_host = MLATokenToKVPoolHost(
+                host_cls, host_kwargs = self._mla_host_pool(host_to_device_ratio)
+                self.mem_pool_host = host_cls(
                     buffer_info=self.mem_pool_device.get_device_pool_infos()[
                         0
                     ].buffer_info,
@@ -644,11 +651,11 @@ class HiSparseCoordinator:
                     start_layer=self.mem_pool_device.start_layer,
                     end_layer=self.mem_pool_device.end_layer,
                     target_layer_num=self.mem_pool_device.layer_num,
-                    host_to_device_ratio=host_to_device_ratio,
                     host_size=0,
                     page_size=self.mem_pool_device.page_size,
                     layout="layer_first",
                     override_kv_cache_dim=self.mem_pool_device.kv_cache_dim,
+                    **host_kwargs,
                 )
                 self.item_size_bytes = self.mem_pool_host.token_stride_size
         self.page_size = self.mem_pool_device.page_size
@@ -723,7 +730,7 @@ class HiSparseCoordinator:
             .repeat(layer_num, max_num_req_slots, 1)
             .contiguous()
         )
-        self.spec_swap = HiSparseSpecSwapManager(
+        self.spec_swap = self.spec_swap_cls(
             self,
             num_draft_tokens=num_draft_tokens,
         )
@@ -764,6 +771,23 @@ class HiSparseCoordinator:
             layer_num=layer_num,
             max_num_req_slots=max_num_req_slots,
         )
+
+    def _mla_host_pool(self, host_to_device_ratio: int) -> Tuple[type, dict]:
+        """The MLA host pool's class and the arguments a subclass changes."""
+        return MLATokenToKVPoolHost, dict(host_to_device_ratio=host_to_device_ratio)
+
+    def defer_release(self, req: Req, release: Callable[[], None]) -> bool:
+        """Whether the coordinator runs `release` itself, later. False: the
+        caller releases now."""
+        return False
+
+    def reserve_buffered_host_rows(self, reqs: List[Req]) -> None:
+        """Take, with their request slots, the host rows admission charged."""
+
+    def resident_page_table(self, attn_metadata) -> Optional[torch.Tensor]:
+        """The page table a decode graph's top-k maps selected positions
+        through, when the coordinator supplies one."""
+        return None
 
     def _init_shared_index_prefetch(
         self,
@@ -863,6 +887,10 @@ class HiSparseCoordinator:
             ),
         )
 
+    def _staged_rows(self, req: Req, device_indices: torch.Tensor) -> torch.Tensor:
+        """The device rows of a prefilled request that staging copies to host."""
+        return device_indices
+
     def admit_request_into_staging(self, req: Req) -> None:
         """Start the host copy of a prefilled request and move it into staging."""
         req.hisparse_staging = True
@@ -876,6 +904,7 @@ class HiSparseCoordinator:
             )
         )
 
+        device_indices = self._staged_rows(req, device_indices)
         prefill_len = len(device_indices)
         host_indices = self.mem_pool_host.alloc_paged_token_slots(
             self.req_to_host_pool,
@@ -1013,6 +1042,13 @@ class HiSparseCoordinator:
         self.spec_swap.allocate_scratch(req.kv.req_pool_idx)
         self.spec_swap.reset(req.kv.req_pool_idx)
 
+    def _buffered_prompt_limit(self) -> int:
+        """The longest request that lives wholly in its hot buffer."""
+        return self.device_buffer_size
+
+    def _alloc_buffer_slots(self, num_slots: int) -> Optional[torch.Tensor]:
+        return self.token_to_kv_pool_allocator.hisparse_attn_allocator.alloc(num_slots)
+
     def _grow_device_buffers(
         self,
         seq_lens: torch.Tensor,
@@ -1022,7 +1058,7 @@ class HiSparseCoordinator:
     ) -> torch.Tensor:
         """Grow device buffers for requests whose sequence length exceeds current capacity."""
         current_caps = self.req_device_buffer_size[req_pool_indices_cpu]
-        short_reqs_cpu = seq_lens_cpu <= self.device_buffer_size
+        short_reqs_cpu = seq_lens_cpu <= self._buffered_prompt_limit()
         needs_grow_cpu = short_reqs_cpu & (seq_lens_cpu > current_caps)
 
         if torch.any(needs_grow_cpu):
@@ -1056,11 +1092,7 @@ class HiSparseCoordinator:
                 total_grow += grow_size
 
             if total_grow > 0:
-                all_new_indices = (
-                    self.token_to_kv_pool_allocator.hisparse_attn_allocator.alloc(
-                        total_grow
-                    )
-                )
+                all_new_indices = self._alloc_buffer_slots(total_grow)
                 if all_new_indices is None:
                     logger.error(
                         "HiSparse: _grow_device_buffers bulk alloc failed "
@@ -1089,6 +1121,10 @@ class HiSparseCoordinator:
     def request_lists(self) -> Dict[ListKind, ReqList]:
         return {ListKind.HISPARSE_STAGING: self.ack_staging_queue}
 
+    def _place_ready_req(self, req: Req) -> None:
+        # prepare device buffer and update req
+        self.alloc_device_buffer(req)
+
     def move_ready_reqs(self, dst: ReqList) -> List[Req]:
         """Move the staged requests whose host copy has landed into `dst`, and
         return them."""
@@ -1113,8 +1149,7 @@ class HiSparseCoordinator:
         finish_count = int(queue_size.item())
         move([req for _, _, req in staged[:finish_count]], dst)
         for _, _, req in staged[:finish_count]:
-            # prepare device buffer and update req
-            self.alloc_device_buffer(req)
+            self._place_ready_req(req)
             self._skip_first_backup[req.kv.req_pool_idx] = True
             req.hisparse_staging = False
             ready_reqs.append(req)
@@ -1127,6 +1162,18 @@ class HiSparseCoordinator:
         self, batch: ScheduleBatch, accept_indices: torch.Tensor
     ) -> None:
         self.spec_swap.commit_accept_tokens(batch, accept_indices)
+
+    def _map_resident_batch(
+        self,
+        seq_lens: torch.Tensor,
+        out_cache_loc: torch.Tensor,
+        req_pool_indices: torch.Tensor,
+        seq_lens_cpu: torch.Tensor,
+        req_pool_indices_cpu: torch.Tensor,
+    ) -> bool:
+        """Whether a subclass mapped the new tokens of a batch none of whose
+        requests has a hot buffer."""
+        return False
 
     def map_last_loc_to_buffer(
         self,
@@ -1141,6 +1188,14 @@ class HiSparseCoordinator:
         )
 
         if not self.is_dsv4_hisparse:
+            if self._map_resident_batch(
+                seq_lens,
+                out_cache_loc,
+                req_pool_indices,
+                seq_lens_cpu,
+                req_pool_indices_cpu,
+            ):
+                return
             # Grow device buffers if needed and resolve the latest-token slot.
             reserved_buffer_loc = self._grow_device_buffers(
                 seq_lens, req_pool_indices, seq_lens_cpu, req_pool_indices_cpu
@@ -1196,6 +1251,15 @@ class HiSparseCoordinator:
             reserved_buffer_loc
         )
 
+    def _eager_backup_rows(
+        self,
+        backup_indices: List[int],
+        seq_lens_cpu: torch.Tensor,
+        req_pool_indices_cpu: torch.Tensor,
+    ) -> List[int]:
+        """The batch rows whose previous token is copied to host this step."""
+        return backup_indices
+
     def _eager_backup_previous_token(
         self,
         seq_lens: torch.Tensor,
@@ -1227,6 +1291,9 @@ class HiSparseCoordinator:
             if (int(seq_lens_cpu[i]) - 1) % self.compress_ratio == 0:
                 backup_indices.append(i)
 
+        backup_indices = self._eager_backup_rows(
+            backup_indices, seq_lens_cpu, req_pool_indices_cpu
+        )
         if not backup_indices:
             return
 
@@ -1324,16 +1391,19 @@ class HiSparseCoordinator:
         self.spec_swap.free_unrotated_scratch(req.kv.req_pool_idx)
         req.hisparse_staging = False
 
+    def _wait_for_overlapped_batch(self, req: Req) -> None:
+        # release resources only after the execution of a potential overlapped batch
+        if self.decode_producer_stream is not None:
+            device_module.current_stream().wait_stream(self.decode_producer_stream)
+        self.wait_for_pending_backup()
+
     def release_request(self, req: Req):
         """Free what a request holds here, whether finished, aborted or retracted."""
         if req.hisparse_staging:
             self._release_staging(req)
             return
 
-        # release resources only after the execution of a potential overlapped batch
-        if self.decode_producer_stream is not None:
-            device_module.current_stream().wait_stream(self.decode_producer_stream)
-        self.wait_for_pending_backup()
+        self._wait_for_overlapped_batch(req)
 
         # Use kv_allocated_len (not seqlen): under speculative decoding the
         # allocator can over-allocate beyond the committed seqlen, and those

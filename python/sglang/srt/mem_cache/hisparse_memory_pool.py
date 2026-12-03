@@ -66,7 +66,7 @@ class HiSparseDSATokenToKVPool(HiSparseDevicePoolMappingMixin, DSATokenToKVPool)
             kv_cache_dim=kv_cache_dim,
             start_layer=start_layer,
             end_layer=end_layer,
-            index_buf_size=size * host_to_device_ratio,
+            index_buf_size=self._index_buf_size(size, page_size, host_to_device_ratio),
             index_kpool=index_kpool,
             index_kpool_compress=index_kpool_compress,
             tail_extra_slots=tail_extra_slots,
@@ -78,6 +78,10 @@ class HiSparseDSATokenToKVPool(HiSparseDevicePoolMappingMixin, DSATokenToKVPool)
         )
         self.bytes_per_token = self.kv_cache_dim * self.dtype.itemsize
         self.data_strides = torch.full_like(self.data_ptrs, self.bytes_per_token)
+
+    @staticmethod
+    def _index_buf_size(size: int, page_size: int, host_to_device_ratio: int) -> int:
+        return size * host_to_device_ratio
 
     def translate_loc_to_hisparse_device(
         self, compressed_indices: torch.Tensor

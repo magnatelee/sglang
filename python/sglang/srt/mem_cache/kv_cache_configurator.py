@@ -56,6 +56,7 @@ from sglang.srt.mem_cache.allocator import (
     PagedTokenToKVPoolAllocator,
     TokenToKVPoolAllocator,
 )
+from sglang.srt.mem_cache.allocator.hipage import HiPageTokenToKVPoolAllocator
 from sglang.srt.mem_cache.allocator.hisparse import (
     DeepSeekV4HiSparseTokenToKVPoolAllocator,
     HiSparseTokenToKVPoolAllocator,
@@ -71,6 +72,7 @@ from sglang.srt.mem_cache.deepseek_v4_memory_pool import (
     select_dsv4_kv_layout,
 )
 from sglang.srt.mem_cache.draft_kv_budget import resolve_dflash_draft_cell_size
+from sglang.srt.mem_cache.hipage_memory_pool import HiPageDSATokenToKVPool
 from sglang.srt.mem_cache.hisparse_memory_pool import HiSparseDSATokenToKVPool
 from sglang.srt.mem_cache.memory_pool import (
     DSATokenToKVPool,
@@ -154,7 +156,8 @@ def _should_elide_dsa_index_k(*, is_draft_worker: bool) -> bool:
     if _is_npu and memory_config.enable_hierarchical_cache:
         return False
     return (
-        not memory_config.enable_hisparse
+        # Paged residency keeps index keys for the indexer layers only.
+        (not memory_config.enable_hisparse or envs.SGLANG_HISPARSE_PAGED.get())
         and not is_draft_worker
         and not memory_config.enable_unified_cache_external_linker
     )
@@ -2591,7 +2594,11 @@ class KVCacheConfigurator:
             reject_out_of_tree_path(
                 current_platform, subsystem="the HiSparse DSA KV pool"
             )
-            PoolCls = HiSparseDSATokenToKVPool
+            PoolCls = (
+                HiPageDSATokenToKVPool
+                if envs.SGLANG_HISPARSE_PAGED.get()
+                else HiSparseDSATokenToKVPool
+            )
             from sglang.srt.mem_cache.sparsity import parse_hisparse_config
 
             pool_kwargs["host_to_device_ratio"] = (
@@ -3281,7 +3288,12 @@ class KVCacheConfigurator:
                         )
 
                         hisparse_cfg = parse_hisparse_config()
-                        token_to_kv_pool_allocator = HiSparseTokenToKVPoolAllocator(
+                        allocator_cls = (
+                            HiPageTokenToKVPoolAllocator
+                            if envs.SGLANG_HISPARSE_PAGED.get()
+                            else HiSparseTokenToKVPoolAllocator
+                        )
+                        token_to_kv_pool_allocator = allocator_cls(
                             sizes.max_total_num_tokens,
                             page_size=get_schedule().page_size,
                             dtype=self.kv_cache_dtype,

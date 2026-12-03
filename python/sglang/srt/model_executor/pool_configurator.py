@@ -394,7 +394,7 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
                     )
                     draft_kv_cache_dtype = _eagle_draft_kv_cache_dtype(kvc)
                     if draft_kv_cache_dtype == kvc.kv_cache_dtype:
-                        draft_kv_size = (
+                        draft_kv_size = int(  # an int for a fractional ratio
                             int(
                                 target_kv_size * draft_num_layers / target_kv_num_layers
                             )
@@ -406,7 +406,7 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
                             calculate_mla_kv_cache_dim,
                         )
 
-                        draft_kv_size = (
+                        draft_kv_size = int(  # an int for a fractional ratio
                             calculate_mla_kv_cache_dim(
                                 model_config=kvc.model_config,
                                 kv_cache_dtype=draft_kv_cache_dtype,
@@ -438,7 +438,9 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
                     draft_kv_size = int(
                         draft_cell_size * draft_num_layers / int(num_layers)
                     )
-                    self._cell_size += draft_kv_size * draft_loc_space_scale * dcp_size
+                    self._cell_size += int(
+                        draft_kv_size * draft_loc_space_scale * dcp_size
+                    )
 
         # DFLASH/DSPARK: the draft's per-token KV cost can differ from the target's
         # (e.g. MLA target, per-head K/V draft), so size from the draft config.
@@ -793,7 +795,9 @@ class DefaultPoolConfigurator(MemoryPoolConfigurator):
 
         if (
             allocate_all_layers
-            or kvc.server_args.enable_hisparse
+            or (
+                kvc.server_args.enable_hisparse and not envs.SGLANG_HISPARSE_PAGED.get()
+            )
             or not _should_elide_dsa_index_k(is_draft_worker=kvc.is_draft_worker)
         ):
             num_indexer_layers = num_layers
